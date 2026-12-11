@@ -5,7 +5,7 @@
 Extracted from the author's personal `pub` script and generalized.
 
 Done
-- Config file + env overrides (`pub init` writes `~/.config/privpub/config`); no hard-coded site
+- Config file + env overrides (`pub init` writes `~/.config/lockpub/config`); no hard-coded site
 - Access lock check on custom domain, `<project>.pages.dev`, `<branch>.<project>.pages.dev`,
   before and after every deploy
 - `pub init` (creates the Pages project via wrangler), `pub doctor`, `pub mv` with redirect chains
@@ -13,7 +13,8 @@ Done
 - Agent skill, install script, README (en/ko), SETUP guide, offline tests (14 passing)
 
 Next
-- [ ] Pick the final name and check it is free on GitHub / npm / Homebrew
+- [x] Final name: **lockpub** (2026-12-11: free on npm, Homebrew, PyPI and as a GitHub user; no repo of that name).
+      The command stays `pub`; config moved to `~/.config/lockpub/`
 - [x] Switch the author's own setup to this repo (symlink + config + custom index via PUB_INDEX_SCRIPT);
       checked against the old script on 8 cases: same URLs, same library, byte-identical index
 - [ ] Publish to GitHub; short demo GIF in the README

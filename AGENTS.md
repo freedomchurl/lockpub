@@ -1,4 +1,4 @@
-# privpub — 작업 규칙
+# lockpub — 작업 규칙
 
 AI 에이전트가 만든 HTML을 사용자 자신의 Cloudflare 계정(Pages + Access)에 비공개로 올리는 오픈소스 CLI `pub`.
 사용자 개인 도구 `~/bin/pub`에서 떼어 내 공개용으로 일반화한 것이다.

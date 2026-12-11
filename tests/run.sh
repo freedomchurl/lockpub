@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 PUB="$ROOT/bin/pub"
-T="$(mktemp -d "${TMPDIR:-/tmp}/privpub-test.XXXXXX")"
+T="$(mktemp -d "${TMPDIR:-/tmp}/lockpub-test.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
 export PUB_CONFIG="$T/config" PUB_DIR="$T/lib" PUB_SITE="https://docs.example.com" PUB_PROJECT="example-docs"
 pass=0

@@ -10,7 +10,7 @@ wrangler login
 pub init --project my-docs --site https://docs.example.com
 ```
 
-`pub init` writes `~/.config/privpub/config` and creates the Pages project if it does not exist.
+`pub init` writes `~/.config/lockpub/config` and creates the Pages project if it does not exist.
 Nothing is deployed yet.
 
 Recent wrangler releases, when run by an AI agent, may create a Cloudflare **Workers** project
@@ -67,4 +67,4 @@ address. No Cloudflare account is needed on their side.
 ## Removing everything
 
 Delete the Pages project and the Access application in the dashboard, then
-`rm -r ~/.config/privpub ~/pub`.
+`rm -r ~/.config/lockpub ~/pub`.

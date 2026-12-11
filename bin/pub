@@ -28,7 +28,7 @@ done
 SELF="$(cd "$(dirname "$src")" && pwd -P)"
 unset src dir
 LIB="${PUB_LIB:-$SELF/../lib}"
-CONFIG="${PUB_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/privpub/config}"
+CONFIG="${PUB_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/lockpub/config}"
 
 die() { echo "pub: $*" >&2; exit 1; }
 need_python() { PY="$(command -v python3 || true)"; [ -n "$PY" ] || die "python3 is required"; }
@@ -110,7 +110,7 @@ deploy() {
   wrangler_cmd
   local log; log="$(mktemp "${TMPDIR:-/tmp}/pub.XXXXXX")"
   # Run from an empty folder so wrangler never picks up another project's config.
-  local work="${XDG_CACHE_HOME:-$HOME/.cache}/privpub-wrangler"
+  local work="${XDG_CACHE_HOME:-$HOME/.cache}/lockpub-wrangler"
   mkdir -p "$work"
   if ! (cd "$work" && "${WRANGLER[@]}" pages deploy "$PUB_DIR" --project-name "$PUB_PROJECT" \
         --branch "$PUB_BRANCH" --commit-dirty=true) >"$log" 2>&1; then
@@ -202,7 +202,7 @@ cmd_init() {
     || die "--project must be lowercase letters, digits and dashes (a Pages project name)"
   mkdir -p "$(dirname "$CONFIG")"
   {
-    echo "# privpub config — environment variables of the same name override these."
+    echo "# lockpub config — environment variables of the same name override these."
     echo "PUB_PROJECT=$(printf %q "$project")"
     echo "PUB_SITE=$(printf %q "${site%/}")"
     echo "PUB_DIR=$(printf %q "${dir:-$HOME/pub}")"
@@ -235,7 +235,7 @@ EOF
 
 cmd_doctor() {
   local ok=1 url res
-  echo "privpub $VERSION"
+  echo "lockpub $VERSION"
   echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo '(found)' || echo '(missing)')"
   echo "library: $PUB_DIR"
   if [ -z "$PUB_PROJECT" ] || [ -z "$PUB_SITE" ]; then echo "✗ PUB_PROJECT / PUB_SITE not set — run pub init"; exit 1; fi
@@ -313,7 +313,7 @@ set -- ${args[@]+"${args[@]}"}
 
 case "${1:-}" in
   -h|--help|help) usage; exit 0 ;;
-  --version|version) echo "privpub $VERSION"; exit 0 ;;
+  --version|version) echo "lockpub $VERSION"; exit 0 ;;
 esac
 
 load_config

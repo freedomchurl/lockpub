@@ -1,4 +1,4 @@
-# privpub
+# lockpub
 
 **A private document library for the HTML your AI agents write, hosted on your own Cloudflare account.**
 
@@ -16,7 +16,7 @@ https://docs.example.com/my-repo/reports/q4-latency
 ```
 
 - **Your cloud, not ours.** Documents go to a Cloudflare Pages project in *your* account,
-  behind *your* Cloudflare Access policy. No privpub server exists. Free-tier friendly.
+  behind *your* Cloudflare Access policy. No lockpub server exists. Free-tier friendly.
 - **Refuses to leak.** Before every deploy, `pub` checks that the custom domain,
   `<project>.pages.dev` and the preview hostname all answer with an Access login. If any is
   public, nothing is deployed.
@@ -36,7 +36,7 @@ It is one Bash script and two small Python files with no dependencies beyond `py
 You need a Cloudflare account, a domain on Cloudflare, Node.js (for `wrangler`) and Python 3.
 
 ```bash
-git clone https://github.com/<you>/privpub && cd privpub
+git clone https://github.com/<you>/lockpub && cd lockpub
 ./install.sh                         # links bin/pub into ~/.local/bin, installs the agent skill
 wrangler login
 pub init --project my-docs --site https://docs.example.com
@@ -70,7 +70,7 @@ To delete a document, remove it from the library folder (`~/pub` by default) and
 
 ### Configuration
 
-`pub init` writes `~/.config/privpub/config`. Environment variables with the same names
+`pub init` writes `~/.config/lockpub/config`. Environment variables with the same names
 override it.
 
 | Variable | Default | Meaning |
@@ -92,7 +92,7 @@ publish only on request, check for secrets first, and return the URL.
 
 ## How it compares
 
-| | privpub | Claude / ChatGPT built-in sharing | Hosted HTML-sharing services |
+| | lockpub | Claude / ChatGPT built-in sharing | Hosted HTML-sharing services |
 |---|---|---|---|
 | Where documents live | Your Cloudflare account | The AI vendor | The service's servers |
 | Works across agents | Any tool that writes HTML | That vendor's own output | Usually |
@@ -101,7 +101,7 @@ publish only on request, check for secrets first, and return the URL.
 | Cost | Cloudflare free tier | Included in the plan | Subscription |
 
 If your organization already lives inside one vendor's workspace, its built-in sharing may
-be all you need. privpub is for people who want the documents to stay in infrastructure they
+be all you need. lockpub is for people who want the documents to stay in infrastructure they
 control.
 
 ## Security notes
