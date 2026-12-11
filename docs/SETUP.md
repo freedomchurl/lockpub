@@ -13,6 +13,11 @@ pub init --project my-docs --site https://docs.example.com
 `pub init` writes `~/.config/privpub/config` and creates the Pages project if it does not exist.
 Nothing is deployed yet.
 
+Recent wrangler releases, when run by an AI agent, may create a Cloudflare **Workers** project
+instead of a Pages project. `pub init` asks wrangler not to (`--force`) and stops with a message
+if no Pages project exists afterwards; in that case create it in the dashboard
+(**Workers & Pages** → **Create** → **Pages**) and run `pub init` again.
+
 ## 2. Add the custom domain
 
 Cloudflare dashboard → **Workers & Pages** → `my-docs` → **Custom domains** → add

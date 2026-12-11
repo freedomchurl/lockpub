@@ -155,6 +155,34 @@ url_for() { # relative path inside PUB_DIR -> public URL (Pages drops .html)
   if [ -n "$PUB_SITE" ]; then echo "$PUB_SITE/$(urlenc "$rel")"; else echo "$PUB_DIR/$1"; fi
 }
 
+# ---- Pages project ---------------------------------------------------------------------
+pages_project_exists() {
+  # Match the name as a whole table cell, so "my-docs" is not found inside "my-docs-old".
+  (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project list 2>/dev/null) \
+    | grep -qE "(^|[^a-z0-9.-])${PUB_PROJECT}([^a-z0-9.-]|\$)"
+}
+
+# Recent wrangler 4.x releases, when they detect an AI agent, hand a *new* static project
+# to Cloudflare Workers instead of creating a Pages project, unless --force is given.
+# pub needs a real Pages project (<project>.pages.dev, one Access app over every hostname),
+# so it asks for --force, and retries without it on older releases that reject the flag.
+pages_project_create() {
+  local log rc=0
+  log="$(mktemp "${TMPDIR:-/tmp}/pub.XXXXXX")"
+  (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project create "$PUB_PROJECT" \
+      --production-branch "$PUB_BRANCH" --force) >"$log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ] && grep -qiE 'unknown (argument|option).*force' "$log"; then
+    rc=0
+    (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project create "$PUB_PROJECT" \
+        --production-branch "$PUB_BRANCH") >"$log" 2>&1 || rc=$?
+  fi
+  cat "$log"; rm -f "$log"
+  [ "$rc" -eq 0 ] || die "wrangler could not create the Pages project '$PUB_PROJECT' (see above)."
+  pages_project_exists || die "wrangler finished, but no Pages project named '$PUB_PROJECT' exists.
+     It may have created a Cloudflare Workers project instead. Create the Pages project in the
+     dashboard (Workers & Pages → Create → Pages), then run pub init again."
+}
+
 # ---- commands -------------------------------------------------------------------------
 cmd_init() {
   local project="" site="" dir="" title="" lang=""
@@ -170,6 +198,8 @@ cmd_init() {
   done
   [ -n "$project" ] && [ -n "$site" ] || die "usage: pub init --project <name> --site <https://docs.example.com> [--dir ~/pub] [--title 'Docs'] [--lang en|ko]"
   case "$site" in https://*) ;; *) die "--site must start with https://" ;; esac
+  printf '%s' "$project" | grep -qE '^[a-z0-9][a-z0-9-]{0,57}$' \
+    || die "--project must be lowercase letters, digits and dashes (a Pages project name)"
   mkdir -p "$(dirname "$CONFIG")"
   {
     echo "# privpub config — environment variables of the same name override these."
@@ -183,11 +213,11 @@ cmd_init() {
   load_config
   mkdir -p "$PUB_DIR"
   wrangler_cmd
-  if (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project list 2>/dev/null) | grep -qw -- "$PUB_PROJECT"; then
+  if pages_project_exists; then
     echo "Cloudflare Pages project '$PUB_PROJECT' already exists."
   else
     echo "Creating Cloudflare Pages project '$PUB_PROJECT'..."
-    (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project create "$PUB_PROJECT" --production-branch "$PUB_BRANCH")
+    pages_project_create
   fi
   cat <<EOF
 

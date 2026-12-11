@@ -87,4 +87,48 @@ if env -u PUB_SITE -u PUB_PROJECT "$PUB" "$T/loose/note.html" >/dev/null 2>"$T/e
 grep -q 'pub init' "$T/err" || fail "init hint"
 ok "refuses to deploy before pub init"
 
+# pub init with a fake wrangler (no network). FAKE_WRANGLER: new | old | delegate.
+mkdir -p "$T/fakebin"
+cat > "$T/fakebin/wrangler" <<'FAKE'
+#!/usr/bin/env bash
+echo "$*" >> "$FW_STATE.calls"
+case "$1 $2 $3" in
+  "pages project list") cat "$FW_STATE" 2>/dev/null; exit 0 ;;
+  "pages project create")
+    case " $* " in *" --force "*)
+      [ "$FAKE_WRANGLER" = old ] && { echo "✘ [ERROR] Unknown argument: force" >&2; exit 1; } ;;
+    esac
+    [ "$FAKE_WRANGLER" = delegate ] && { echo "Delegating to ... Cloudflare Workers"; exit 0; }
+    echo "│ $4 │ $4.pages.dev │" >> "$FW_STATE"; echo "✨ Created $4"; exit 0 ;;
+esac
+exit 1
+FAKE
+chmod +x "$T/fakebin/wrangler"
+init_with() { # mode -> runs pub init for project "fresh-docs" in a clean state
+  rm -f "$T/fw" "$T/fw.calls" "$T/initcfg"
+  [ -n "${2:-}" ] && printf '%s\n' "$2" > "$T/fw"
+  PATH="$T/fakebin:$PATH" FW_STATE="$T/fw" FAKE_WRANGLER="$1" PUB_CONFIG="$T/initcfg" \
+    env -u PUB_PROJECT -u PUB_SITE "$PUB" init --project fresh-docs --site https://docs.example.com/ \
+    >"$T/init.out" 2>&1
+}
+init_with new || fail "init (new wrangler)"
+grep -q 'pages project create fresh-docs --production-branch main --force' "$T/fw.calls" || fail "--force passed"
+grep -qx 'PUB_SITE=https://docs.example.com' "$T/initcfg" || fail "config written"
+ok "init creates a Pages project with --force and writes the config"
+init_with old || fail "init (old wrangler)"
+[ "$(grep -c 'pages project create' "$T/fw.calls")" = 2 ] && tail -n1 "$T/fw.calls" | grep -qv -- '--force' \
+  || fail "retry without --force"
+ok "init retries without --force on wrangler that rejects it"
+if init_with delegate; then fail "delegated create accepted"; fi
+grep -q 'Workers project instead' "$T/init.out" || fail "delegate hint"
+ok "init fails loudly if no Pages project was created"
+init_with new "│ fresh-docs-old │ fresh-docs-old.pages.dev │" || fail "init with similar name"
+grep -q 'pages project create' "$T/fw.calls" || fail "similar name mistaken for existing"
+init_with new "│ fresh-docs │ fresh-docs.pages.dev │" || fail "init existing"
+! grep -q 'pages project create' "$T/fw.calls" || fail "existing project re-created"
+ok "init matches the existing project name exactly"
+if PUB_CONFIG="$T/initcfg" "$PUB" init --project 'Bad_Name' --site https://docs.example.com >/dev/null 2>&1; then
+  fail "bad project name accepted"; fi
+ok "init rejects names Pages would not accept"
+
 echo "all $pass tests passed"

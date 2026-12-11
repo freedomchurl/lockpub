@@ -21,5 +21,7 @@ Next
 - [ ] Optional: Linux CI for `tests/run.sh`
 - [ ] `pub share <folder> <email>`: a path-scoped Access application so one folder can be shared
       without opening the whole library (the author does this by hand today)
-- [ ] Known: some wrangler 4.x versions need `--force` on `pages project create`; handle it in `pub init`
+- [x] `pub init` passes `--force` to `pages project create` (recent wrangler 4.x otherwise hands a new
+      project to Workers when run by an AI agent), retries without it on older wrangler, and checks a
+      Pages project really exists afterwards; project names are validated. Tests: 21 passing
 - [ ] Ideas for a paid layer later: team library across many repos, audit log, per-folder policies
