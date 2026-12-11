@@ -17,7 +17,8 @@ Next
       The command stays `pub`; config moved to `~/.config/lockpub/`
 - [x] Switch the author's own setup to this repo (symlink + config + custom index via PUB_INDEX_SCRIPT);
       checked against the old script on 8 cases: same URLs, same library, byte-identical index
-- [ ] Publish to GitHub; short demo GIF in the README
+- [x] Published at https://github.com/freedomchurl/lockpub (public, commits under the GitHub noreply address);
+      demo GIF in the README, regenerated with `vhs docs/demo/demo.tape` (stubbed wrangler/curl)
 - [ ] Optional: `pub init --access` to create the Access application through the Cloudflare API
 - [ ] Optional: Linux CI for `tests/run.sh`
 - [ ] `pub share <folder> <email>`: a path-scoped Access application so one folder can be shared

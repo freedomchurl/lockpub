@@ -15,6 +15,10 @@ $ pub reports/q4-latency.html
 https://docs.example.com/my-repo/reports/q4-latency
 ```
 
+![lockpub demo](docs/demo/demo.gif)
+
+<sub>Publish, refuse an unlocked hostname, move with a redirect. Recorded against stubbed Cloudflare calls ([docs/demo](docs/demo)).</sub>
+
 - **Your cloud, not ours.** Documents go to a Cloudflare Pages project in *your* account,
   behind *your* Cloudflare Access policy. No lockpub server exists. Free-tier friendly.
 - **Refuses to leak.** Before every deploy, `pub` checks that the custom domain,
@@ -36,7 +40,7 @@ It is one Bash script and two small Python files with no dependencies beyond `py
 You need a Cloudflare account, a domain on Cloudflare, Node.js (for `wrangler`) and Python 3.
 
 ```bash
-git clone https://github.com/<you>/lockpub && cd lockpub
+git clone https://github.com/freedomchurl/lockpub && cd lockpub
 ./install.sh                         # links bin/pub into ~/.local/bin, installs the agent skill
 wrangler login
 pub init --project my-docs --site https://docs.example.com

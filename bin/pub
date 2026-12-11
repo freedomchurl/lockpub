@@ -90,7 +90,7 @@ check_locked() {
     res="$(probe "$url")"
     case "$res" in 000*|"") continue ;; esac # not deployed yet / no such host
     if ! is_locked "$res"; then
-      echo "⛔ $url is not behind Cloudflare Access (answered: $res)." >&2
+      echo "⛔ $url is not behind Cloudflare Access (answered: ${res% })." >&2
       bad=1
     fi
   done < <(hostnames)
@@ -234,10 +234,10 @@ EOF
 }
 
 cmd_doctor() {
-  local ok=1 url res
+  local ok=1 url res t='~' # via a variable: some bash versions tilde-expand a literal ~ here
   echo "lockpub $VERSION"
-  echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo '(found)' || echo '(missing)')"
-  echo "library: $PUB_DIR"
+  echo "config:  ${CONFIG/#$HOME/$t} $([ -f "$CONFIG" ] && echo '(found)' || echo '(missing)')"
+  echo "library: ${PUB_DIR/#$HOME/$t}"
   if [ -z "$PUB_PROJECT" ] || [ -z "$PUB_SITE" ]; then echo "✗ PUB_PROJECT / PUB_SITE not set — run pub init"; exit 1; fi
   echo "project: $PUB_PROJECT"
   echo "site:    $PUB_SITE"
