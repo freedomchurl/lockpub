@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# pub — publish HTML your AI agents write to a private site on YOUR Cloudflare account.
+#
+#   pub <file.html> [topic]    copy the file into the library and deploy; prints its URL
+#   pub <dir> [topic]          copy a document folder (with images, css, ...) and deploy
+#   pub                        rebuild the index page and redeploy everything
+#   pub mv <old> <new>         move a published document and keep the old link working
+#   pub --list                 list published documents
+#   pub init                   write the config and create the Cloudflare Pages project
+#   pub doctor                 check wrangler, the config and that every hostname is locked
+#   pub --url | --version | --help
+#
+# Inside a git repository, documents go under <repo-name>/<path-inside-repo>/.
+# Outside one they go under the topic you give, or today's date (YYYY-MM-DD).
+# Publishing the same path again overwrites it.
+#
+# Options: --dry-run (or PUB_DRY_RUN=1) copies and rebuilds the index but does not deploy.
+set -euo pipefail
+
+VERSION="0.1.0"
+# Follow symlinks (install.sh links bin/pub into ~/.local/bin) to find lib/ next to the real file.
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd "$(dirname "$src")" && pwd -P)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+SELF="$(cd "$(dirname "$src")" && pwd -P)"
+unset src dir
+LIB="${PUB_LIB:-$SELF/../lib}"
+CONFIG="${PUB_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/privpub/config}"
+
+die() { echo "pub: $*" >&2; exit 1; }
+need_python() { PY="$(command -v python3 || true)"; [ -n "$PY" ] || die "python3 is required"; }
+urlenc() { "$PY" -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# ---- config: environment variables win over the config file -------------------------
+load_config() {
+  local env_dir="${PUB_DIR:-}" env_project="${PUB_PROJECT:-}" env_site="${PUB_SITE:-}"
+  local env_title="${PUB_TITLE:-}" env_lang="${PUB_LANG:-}" env_branch="${PUB_BRANCH:-}"
+  local env_index="${PUB_INDEX_SCRIPT:-}"
+  # shellcheck disable=SC1090
+  [ -f "$CONFIG" ] && . "$CONFIG"
+  PUB_DIR="${env_dir:-${PUB_DIR:-$HOME/pub}}"
+  PUB_PROJECT="${env_project:-${PUB_PROJECT:-}}"
+  PUB_SITE="${env_site:-${PUB_SITE:-}}"
+  PUB_SITE="${PUB_SITE%/}"
+  PUB_TITLE="${env_title:-${PUB_TITLE:-}}"
+  PUB_LANG="${env_lang:-${PUB_LANG:-en}}"
+  PUB_BRANCH="${env_branch:-${PUB_BRANCH:-main}}"
+  PUB_INDEX_SCRIPT="${env_index:-${PUB_INDEX_SCRIPT:-$LIB/pub_index.py}}"
+  export PUB_TITLE PUB_LANG
+}
+
+require_site() {
+  [ -n "$PUB_PROJECT" ] && [ -n "$PUB_SITE" ] && return 0
+  die "not configured yet. Run: pub init --project <pages-project> --site <https://docs.example.com>"
+}
+
+wrangler_cmd() {
+  if command -v wrangler >/dev/null 2>&1; then WRANGLER=(wrangler)
+  elif command -v npx >/dev/null 2>&1; then WRANGLER=(npx --yes wrangler@4)
+  else die "wrangler not found. Install it with: npm i -g wrangler"; fi
+}
+
+# ---- safety: every hostname that serves the site must answer with an Access login ----
+# A custom domain behind Access does not lock <project>.pages.dev or preview URLs by
+# itself, so all of them are probed.
+hostnames() {
+  echo "$PUB_SITE"
+  echo "https://$PUB_PROJECT.pages.dev"
+  echo "https://$PUB_BRANCH.$PUB_PROJECT.pages.dev"
+}
+
+probe() { curl -s -o /dev/null -m 15 -w '%{http_code} %{redirect_url}' "$1/" 2>/dev/null || true; }
+
+is_locked() {
+  case "$1" in
+    30[0-9]*cloudflareaccess.com*|401*|403*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_locked() {
+  [ "${PUB_ALLOW_PUBLIC:-0}" = "1" ] && return 0
+  local url res bad=0
+  while read -r url; do
+    res="$(probe "$url")"
+    case "$res" in 000*|"") continue ;; esac # not deployed yet / no such host
+    if ! is_locked "$res"; then
+      echo "⛔ $url is not behind Cloudflare Access (answered: $res)." >&2
+      bad=1
+    fi
+  done < <(hostnames)
+  if [ "$bad" = 1 ]; then
+    echo "   Nothing was deployed. Lock every hostname first (see docs/SETUP.md)," >&2
+    echo "   or, only if these documents may be public, run with PUB_ALLOW_PUBLIC=1." >&2
+    exit 2
+  fi
+  # The custom domain must exist and be locked; an unreachable site is not "safe".
+  res="$(probe "$PUB_SITE")"
+  case "$res" in 000*|"") die "$PUB_SITE did not answer. Check the domain, or run: pub doctor" ;; esac
+}
+
+deploy() {
+  if [ "${PUB_DRY_RUN:-0}" = "1" ]; then echo "(dry run: not deployed)" >&2; return 0; fi
+  check_locked
+  wrangler_cmd
+  local log; log="$(mktemp "${TMPDIR:-/tmp}/pub.XXXXXX")"
+  # Run from an empty folder so wrangler never picks up another project's config.
+  local work="${XDG_CACHE_HOME:-$HOME/.cache}/privpub-wrangler"
+  mkdir -p "$work"
+  if ! (cd "$work" && "${WRANGLER[@]}" pages deploy "$PUB_DIR" --project-name "$PUB_PROJECT" \
+        --branch "$PUB_BRANCH" --commit-dirty=true) >"$log" 2>&1; then
+    cat "$log" >&2; rm -f "$log"; exit 1
+  fi
+  rm -f "$log"
+  verify_after_deploy
+}
+
+# Hostnames that did not exist before this deploy were skipped by check_locked, so
+# check again now that they serve content.
+verify_after_deploy() {
+  [ "${PUB_ALLOW_PUBLIC:-0}" = "1" ] && return 0
+  local url res bad=0
+  while read -r url; do
+    res="$(probe "$url")"
+    case "$res" in 000*|"") continue ;; esac
+    is_locked "$res" || { echo "⚠️  $url is PUBLIC right after this deploy (answered ${res%% *})." >&2; bad=1; }
+  done < <(hostnames)
+  if [ "$bad" = 1 ]; then
+    echo "   Add that hostname to your Access application now (docs/SETUP.md)." >&2
+    exit 3
+  fi
+}
+
+rebuild_index() {
+  # PUB_INDEX_SCRIPT may point at your own renderer; it gets the library folder as its
+  # only argument and must write <library>/index.html.
+  [ -f "$PUB_INDEX_SCRIPT" ] || die "index script not found: $PUB_INDEX_SCRIPT"
+  "$PY" "$PUB_INDEX_SCRIPT" "$PUB_DIR"
+  printf 'User-agent: *\nDisallow: /\n' > "$PUB_DIR/robots.txt"
+}
+
+safe_rel() {
+  case "/$1/" in *'/../'*|*'/./'*|*'//'*) die "bad document path: $1" ;; esac
+  case "$1" in /*) die "document path must be relative: $1" ;; esac
+}
+
+url_for() { # relative path inside PUB_DIR -> public URL (Pages drops .html)
+  local rel="$1"
+  rel="${rel%.html}"
+  if [ -n "$PUB_SITE" ]; then echo "$PUB_SITE/$(urlenc "$rel")"; else echo "$PUB_DIR/$1"; fi
+}
+
+# ---- commands -------------------------------------------------------------------------
+cmd_init() {
+  local project="" site="" dir="" title="" lang=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --project) project="${2:-}"; shift 2 ;;
+      --site) site="${2:-}"; shift 2 ;;
+      --dir) dir="${2:-}"; shift 2 ;;
+      --title) title="${2:-}"; shift 2 ;;
+      --lang) lang="${2:-}"; shift 2 ;;
+      *) die "unknown option for init: $1" ;;
+    esac
+  done
+  [ -n "$project" ] && [ -n "$site" ] || die "usage: pub init --project <name> --site <https://docs.example.com> [--dir ~/pub] [--title 'Docs'] [--lang en|ko]"
+  case "$site" in https://*) ;; *) die "--site must start with https://" ;; esac
+  mkdir -p "$(dirname "$CONFIG")"
+  {
+    echo "# privpub config — environment variables of the same name override these."
+    echo "PUB_PROJECT=$(printf %q "$project")"
+    echo "PUB_SITE=$(printf %q "${site%/}")"
+    echo "PUB_DIR=$(printf %q "${dir:-$HOME/pub}")"
+    [ -n "$title" ] && echo "PUB_TITLE=$(printf %q "$title")"
+    [ -n "$lang" ] && echo "PUB_LANG=$(printf %q "$lang")"
+  } > "$CONFIG"
+  echo "Wrote $CONFIG"
+  load_config
+  mkdir -p "$PUB_DIR"
+  wrangler_cmd
+  if (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project list 2>/dev/null) | grep -qw -- "$PUB_PROJECT"; then
+    echo "Cloudflare Pages project '$PUB_PROJECT' already exists."
+  else
+    echo "Creating Cloudflare Pages project '$PUB_PROJECT'..."
+    (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" pages project create "$PUB_PROJECT" --production-branch "$PUB_BRANCH")
+  fi
+  cat <<EOF
+
+Next, before the first publish (pub refuses to deploy until these are locked):
+  1. Pages → $PUB_PROJECT → Custom domains: add ${PUB_SITE#https://}
+  2. Zero Trust → Access → Applications: one self-hosted app covering
+       ${PUB_SITE#https://}
+       $PUB_PROJECT.pages.dev
+       *.$PUB_PROJECT.pages.dev
+     with a policy that allows only your email (or your team's domain).
+  3. Run: pub doctor
+Details: docs/SETUP.md
+EOF
+}
+
+cmd_doctor() {
+  local ok=1 url res
+  echo "privpub $VERSION"
+  echo "config:  $CONFIG $([ -f "$CONFIG" ] && echo '(found)' || echo '(missing)')"
+  echo "library: $PUB_DIR"
+  if [ -z "$PUB_PROJECT" ] || [ -z "$PUB_SITE" ]; then echo "✗ PUB_PROJECT / PUB_SITE not set — run pub init"; exit 1; fi
+  echo "project: $PUB_PROJECT"
+  echo "site:    $PUB_SITE"
+  need_python && echo "✓ python3: $PY"
+  if wrangler_cmd 2>/dev/null; then
+    if (cd "${TMPDIR:-/tmp}" && "${WRANGLER[@]}" whoami 2>&1) | grep -qi "not authenticated"; then
+      echo "✗ wrangler is not logged in — run: wrangler login"; ok=0
+    else echo "✓ wrangler: ${WRANGLER[*]}"; fi
+  else echo "✗ wrangler not found — npm i -g wrangler"; ok=0; fi
+  while read -r url; do
+    res="$(probe "$url")"
+    case "$res" in
+      000*|"") echo "· $url — no answer (not deployed yet?)" ;;
+      *) if is_locked "$res"; then echo "✓ $url — locked by Access"
+         else echo "✗ $url — PUBLIC (answered ${res%% *})"; ok=0; fi ;;
+    esac
+  done < <(hostnames)
+  [ "$ok" = 1 ] && echo "All good." || { echo "Fix the ✗ items above before publishing."; exit 1; }
+}
+
+cmd_mv() {
+  [ $# -eq 2 ] || die "usage: pub mv <old/path.html> <new/path.html>"
+  local old="${1#/}" new="${2#/}"
+  safe_rel "$old"; safe_rel "$new"
+  [ -e "$PUB_DIR/$old" ] || die "not published: $old"
+  [ -e "$PUB_DIR/$new" ] && die "already exists: $new"
+  mkdir -p "$(dirname "$PUB_DIR/$new")"
+  mv "$PUB_DIR/$old" "$PUB_DIR/$new"
+  "$PY" "$LIB/pub_redirect.py" "$PUB_DIR" "$old" "$new"
+  rebuild_index
+  deploy
+  url_for "$new"
+}
+
+cmd_publish() {
+  local src="$1" sub="${2:-}" src_parent repo_root git_common repo name target
+  [ -e "$src" ] || die "no such path: $src"
+  if [ -d "$src" ]; then src_parent="$(cd "$src" && pwd -P)"; else src_parent="$(cd "$(dirname "$src")" && pwd -P)"; fi
+  repo_root="$(git -C "$src_parent" rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$repo_root" ]; then
+    # Name worktrees after their main checkout, so every branch lands in one place.
+    git_common="$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)"
+    repo="$(basename "$repo_root")"
+    [ "$(basename "$git_common")" = ".git" ] && repo="$(basename "$(dirname "$git_common")")"
+    if [ -z "$sub" ] && [ -f "$src" ]; then
+      case "$src_parent/" in "$repo_root/"*) sub="${src_parent#"$repo_root"}"; sub="${sub#/}" ;; esac
+    fi
+    case "$sub" in "$repo"|"$repo/"*) ;; *) sub="$repo${sub:+/$sub}" ;; esac
+  fi
+  sub="${sub:-$(date +%Y-%m-%d)}"
+  safe_rel "$sub"
+  mkdir -p "$PUB_DIR/$sub"
+  if [ -d "$src" ]; then
+    name="$(basename "$src")"
+    command -v rsync >/dev/null || die "rsync is required to publish a folder"
+    rsync -a --delete --exclude '.*' "$src/" "$PUB_DIR/$sub/$name/"
+    target="$sub/$name/"
+  else
+    cp "$src" "$PUB_DIR/$sub/"
+    target="$sub/$(basename "$src")"
+  fi
+  rebuild_index
+  deploy
+  url_for "$target"
+}
+
+# ---- main -----------------------------------------------------------------------------
+args=()
+for a in "$@"; do
+  case "$a" in --dry-run) PUB_DRY_RUN=1 ;; *) args+=("$a") ;; esac
+done
+set -- ${args[@]+"${args[@]}"}
+
+case "${1:-}" in
+  -h|--help|help) usage; exit 0 ;;
+  --version|version) echo "privpub $VERSION"; exit 0 ;;
+esac
+
+load_config
+case "${1:-}" in
+  --url) require_site; echo "$PUB_SITE/" ;;
+  --list|list)
+    [ -d "$PUB_DIR" ] || exit 0
+    (cd "$PUB_DIR" && find . -name '*.html' ! -path './index.html' -not -path '*/.*' | sed 's|^\./||' | sort) ;;
+  init) shift; need_python; cmd_init "$@" ;;
+  doctor) cmd_doctor ;;
+  mv) shift; need_python; mkdir -p "$PUB_DIR"; [ "${PUB_DRY_RUN:-0}" = 1 ] || require_site; cmd_mv "$@" ;;
+  "") need_python; [ "${PUB_DRY_RUN:-0}" = 1 ] || require_site; mkdir -p "$PUB_DIR"; rebuild_index; deploy; [ -n "$PUB_SITE" ] && echo "$PUB_SITE/" || true ;;
+  -*) die "unknown option: $1 (see pub --help)" ;;
+  *) need_python; [ "${PUB_DRY_RUN:-0}" = 1 ] || require_site; mkdir -p "$PUB_DIR"; cmd_publish "$@" ;;
+esac
